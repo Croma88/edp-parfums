@@ -43,11 +43,34 @@ export async function getRate(rateId: string, county: string, orderValue: number
 
 /** lowest free-delivery threshold, used for the "you're X away from free delivery" nudge */
 export async function freeDeliveryThreshold() {
-  const r = await db
-    .select({ freeOver: deliveryRates.freeOver })
-    .from(deliveryRates)
-    .innerJoin(deliveryZones, eq(deliveryZones.id, deliveryRates.zoneId))
-    .where(and(eq(deliveryRates.isActive, true), eq(deliveryZones.isActive, true)));
-  const vals = r.map((x) => x.freeOver).filter((x): x is number => x != null && x > 0);
-  return vals.length ? Math.min(...vals) : null;
+  try {
+    const r = await db
+      .select({ freeOver: deliveryRates.freeOver })
+      .from(deliveryRates)
+      .innerJoin(deliveryZones, eq(deliveryZones.id, deliveryRates.zoneId))
+      .where(and(eq(deliveryRates.isActive, true), eq(deliveryZones.isActive, true)));
+    const vals = r.map((x) => x.freeOver).filter((x): x is number => x != null && x > 0);
+    return vals.length ? Math.min(...vals) : null;
+  } catch {
+    try {
+      const { supabase } = await import("@/db/supabase");
+      if (!supabase) return null;
+      const { data } = await supabase
+        .from("delivery_rates")
+        .select("free_over, zone_id")
+        .eq("is_active", true);
+      const { data: zones } = await supabase
+        .from("delivery_zones")
+        .select("id")
+        .eq("is_active", true);
+      const zoneIds = new Set((zones ?? []).map((z: { id: string }) => z.id));
+      const vals = (data ?? [])
+        .filter((r: { free_over: number | null; zone_id: string }) => zoneIds.has(r.zone_id))
+        .map((r: { free_over: number | null }) => r.free_over)
+        .filter((x: number | null): x is number => x != null && x > 0);
+      return vals.length ? Math.min(...vals) : null;
+    } catch {
+      return null;
+    }
+  }
 }

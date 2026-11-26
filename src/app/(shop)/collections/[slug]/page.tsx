@@ -4,13 +4,17 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { categories } from "@/db/schema";
 import { Listing, type SP } from "@/components/shop/Listing";
+import { sbGetCategory } from "@/server/sb-catalog";
 
-async function getCat(slug: string) {
+type Cat = { id: string; name: string; slug: string; description: string | null; image: string | null; href: string | null };
+
+async function getCat(slug: string): Promise<Cat | undefined> {
   try {
     const [c] = await db.select().from(categories).where(and(eq(categories.slug, slug), eq(categories.isActive, true))).limit(1);
-    return c;
+    return c ? { id: c.id, name: c.name, slug: c.slug, description: c.description, image: c.image, href: c.href } : undefined;
   } catch {
-    return undefined;
+    const c = await sbGetCategory(slug);
+    return c ? { id: c.id, name: c.name, slug: c.slug, description: c.description, image: c.image, href: c.href } : undefined;
   }
 }
 

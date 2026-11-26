@@ -12,6 +12,7 @@ import {
   reviews,
 } from "@/db/schema";
 import { getLivePromotions, priceVariant, type DisplayPrice } from "./pricing";
+import { sbLoadCatalog, sbGetHomeCategories, sbGetAllCategories, sbGetProductBySlug } from "./sb-catalog";
 
 export type VariantView = {
   id: string;
@@ -138,7 +139,7 @@ export const loadCatalog = cache(async (): Promise<ProductCardData[]> => {
       })
       .filter((p) => p.variants.length > 0);
   } catch {
-    return [];
+    return await sbLoadCatalog();
   }
 });
 
@@ -234,13 +235,21 @@ export async function queryCatalog(q: CatalogQuery) {
 
 export async function getFacets() {
   try {
-    const [all, brandRows] = await Promise.all([loadCatalog(), db.select().from(brands).orderBy(asc(brands.name))]);
+    const all = await loadCatalog();
     const count = <T extends string>(vals: T[]) => {
       const m = new Map<T, number>();
       vals.forEach((v) => m.set(v, (m.get(v) ?? 0) + 1));
       return m;
     };
     const brandCounts = count(all.map((p) => p.brandSlug ?? "").filter(Boolean));
+    let brandRows: { slug: string; name: string }[] = [];
+    try {
+      brandRows = await db.select({ slug: brands.slug, name: brands.name }).from(brands).orderBy(asc(brands.name));
+    } catch {
+      const seen = new Map<string, string>();
+      for (const p of all) if (p.brandSlug && p.brand && !seen.has(p.brandSlug)) seen.set(p.brandSlug, p.brand);
+      brandRows = [...seen].map(([slug, name]) => ({ slug, name }));
+    }
     return {
       brands: brandRows.filter((b) => brandCounts.has(b.slug)).map((b) => ({ value: b.slug, label: b.name, count: brandCounts.get(b.slug)! })),
       concentrations: [...count(all.map((p) => p.concentration))].map(([value, count]) => ({ value, label: value, count })),
@@ -283,7 +292,7 @@ export async function getProductBySlug(slug: string) {
       .map((x) => x.p);
     return { card, product: full!, images, categories: cats, reviews: revs, related };
   } catch {
-    return null;
+    return await sbGetProductBySlug(slug);
   }
 }
 
@@ -295,7 +304,7 @@ export async function getHomeCategories() {
       .where(and(eq(categories.isActive, true), eq(categories.showOnHome, true)))
       .orderBy(asc(categories.sortOrder));
   } catch {
-    return [];
+    return await sbGetHomeCategories();
   }
 }
 
@@ -303,7 +312,7 @@ export async function getAllCategories() {
   try {
     return await db.select().from(categories).where(eq(categories.isActive, true)).orderBy(asc(categories.sortOrder));
   } catch {
-    return [];
+    return await sbGetAllCategories();
   }
 }
 

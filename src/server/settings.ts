@@ -3,6 +3,7 @@ import { cache } from "react";
 import { db } from "@/db";
 import { siteSettings } from "@/db/schema";
 import { DEFAULT_SETTINGS, type SettingKey, type SiteSettings } from "./settings-defaults";
+import { sbGetSettings } from "./sb-catalog";
 
 function merge<T>(base: T, override: unknown): T {
   if (override === undefined || override === null) return base;
@@ -29,7 +30,7 @@ export const getSettings = cache(async (): Promise<SiteSettings> => {
     }
     return out;
   } catch {
-    return { ...DEFAULT_SETTINGS } as SiteSettings;
+    return await sbGetSettings();
   }
 });
 

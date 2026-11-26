@@ -9,10 +9,21 @@ import { ProductCard, Stars } from "@/components/shop/ProductCard";
 import { cn, formatDate, initials } from "@/lib/utils";
 import { categoryHref, getHomeCategories, loadCatalog } from "@/server/catalog";
 import { getSettings } from "@/server/settings";
+import { sbGetFeaturedReviews } from "@/server/sb-catalog";
 
 export const dynamic = "force-dynamic";
 
-async function getFeaturedTestimonials() {
+type Testimonial = {
+  id: string;
+  authorName: string;
+  authorLocation: string | null;
+  avatar: string | null;
+  rating: number;
+  body: string;
+  createdAt: Date;
+};
+
+async function getFeaturedTestimonials(): Promise<Testimonial[]> {
   try {
     return await db
       .select()
@@ -21,7 +32,19 @@ async function getFeaturedTestimonials() {
       .orderBy(desc(reviews.createdAt))
       .limit(3);
   } catch {
-    return [];
+    try {
+      return (await sbGetFeaturedReviews()).map((r) => ({
+        id: r.id,
+        authorName: r.author_name,
+        authorLocation: r.author_location,
+        avatar: r.avatar,
+        rating: r.rating,
+        body: r.body,
+        createdAt: new Date(r.created_at),
+      }));
+    } catch {
+      return [];
+    }
   }
 }
 
