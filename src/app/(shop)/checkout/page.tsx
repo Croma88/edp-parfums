@@ -13,7 +13,14 @@ export const dynamic = "force-dynamic";
 
 export default async function CheckoutPage() {
   const [user, s] = await Promise.all([getCurrentUser(), getSettings()]);
-  const saved = user ? await db.select().from(addresses).where(eq(addresses.userId, user.id)).orderBy(desc(addresses.isDefault), desc(addresses.createdAt)) : [];
+  let saved: typeof addresses.$inferSelect[] = [];
+  if (user) {
+    try {
+      saved = await db.select().from(addresses).where(eq(addresses.userId, user.id)).orderBy(desc(addresses.isDefault), desc(addresses.createdAt));
+    } catch {
+      saved = [];
+    }
+  }
   return (
     <CheckoutClient
       counties={[...KENYA_COUNTIES]}

@@ -6,8 +6,12 @@ import { categories } from "@/db/schema";
 import { Listing, type SP } from "@/components/shop/Listing";
 
 async function getCat(slug: string) {
-  const [c] = await db.select().from(categories).where(and(eq(categories.slug, slug), eq(categories.isActive, true))).limit(1);
-  return c;
+  try {
+    const [c] = await db.select().from(categories).where(and(eq(categories.slug, slug), eq(categories.isActive, true))).limit(1);
+    return c;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {

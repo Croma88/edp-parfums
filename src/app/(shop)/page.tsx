@@ -12,12 +12,25 @@ import { getSettings } from "@/server/settings";
 
 export const dynamic = "force-dynamic";
 
+async function getFeaturedTestimonials() {
+  try {
+    return await db
+      .select()
+      .from(reviews)
+      .where(and(eq(reviews.status, "approved"), eq(reviews.isFeatured, true)))
+      .orderBy(desc(reviews.createdAt))
+      .limit(3);
+  } catch {
+    return [];
+  }
+}
+
 export default async function HomePage() {
   const [s, cats, catalog, testimonials] = await Promise.all([
     getSettings(),
     getHomeCategories(),
     loadCatalog(),
-    db.select().from(reviews).where(and(eq(reviews.status, "approved"), eq(reviews.isFeatured, true))).orderBy(desc(reviews.createdAt)).limit(3),
+    getFeaturedTestimonials(),
   ]);
   const bestsellers = [...catalog]
     .sort((a, b) => Number(b.isBestseller) - Number(a.isBestseller) || b.soldCount - a.soldCount)

@@ -64,18 +64,22 @@ export async function destroySession() {
 }
 
 export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
-  const jar = await cookies();
-  const token = jar.get(SESSION_COOKIE)?.value;
-  if (!token) return null;
-  const rows = await db
-    .select({ id: users.id, email: users.email, name: users.name, phone: users.phone, role: users.role, isActive: users.isActive })
-    .from(sessions)
-    .innerJoin(users, eq(users.id, sessions.userId))
-    .where(and(eq(sessions.id, sha256(token)), gt(sessions.expiresAt, sql`now()`)))
-    .limit(1);
-  const u = rows[0];
-  if (!u || !u.isActive) return null;
-  return { id: u.id, email: u.email, name: u.name, phone: u.phone, role: u.role };
+  try {
+    const jar = await cookies();
+    const token = jar.get(SESSION_COOKIE)?.value;
+    if (!token) return null;
+    const rows = await db
+      .select({ id: users.id, email: users.email, name: users.name, phone: users.phone, role: users.role, isActive: users.isActive })
+      .from(sessions)
+      .innerJoin(users, eq(users.id, sessions.userId))
+      .where(and(eq(sessions.id, sha256(token)), gt(sessions.expiresAt, sql`now()`)))
+      .limit(1);
+    const u = rows[0];
+    if (!u || !u.isActive) return null;
+    return { id: u.id, email: u.email, name: u.name, phone: u.phone, role: u.role };
+  } catch {
+    return null;
+  }
 });
 
 export async function requireUser(redirectTo = "/account/login") {

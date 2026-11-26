@@ -60,82 +60,86 @@ export type ProductCardData = {
 
 /** Loads the whole active catalogue once per request, fully priced. */
 export const loadCatalog = cache(async (): Promise<ProductCardData[]> => {
-  const [prods, imgs, vars, cats, promos] = await Promise.all([
-    db
-      .select({ p: products, brandName: brands.name, brandSlug: brands.slug })
-      .from(products)
-      .leftJoin(brands, eq(brands.id, products.brandId))
-      .where(eq(products.isActive, true)),
-    db.select().from(productImages).orderBy(asc(productImages.sortOrder), asc(productImages.createdAt)),
-    db
-      .select()
-      .from(productVariants)
-      .where(eq(productVariants.isActive, true))
-      .orderBy(asc(productVariants.sortOrder), asc(productVariants.price)),
-    db
-      .select({ productId: productCategories.productId, categoryId: categories.id, slug: categories.slug })
-      .from(productCategories)
-      .innerJoin(categories, eq(categories.id, productCategories.categoryId)),
-    getLivePromotions(),
-  ]);
+  try {
+    const [prods, imgs, vars, cats, promos] = await Promise.all([
+      db
+        .select({ p: products, brandName: brands.name, brandSlug: brands.slug })
+        .from(products)
+        .leftJoin(brands, eq(brands.id, products.brandId))
+        .where(eq(products.isActive, true)),
+      db.select().from(productImages).orderBy(asc(productImages.sortOrder), asc(productImages.createdAt)),
+      db
+        .select()
+        .from(productVariants)
+        .where(eq(productVariants.isActive, true))
+        .orderBy(asc(productVariants.sortOrder), asc(productVariants.price)),
+      db
+        .select({ productId: productCategories.productId, categoryId: categories.id, slug: categories.slug })
+        .from(productCategories)
+        .innerJoin(categories, eq(categories.id, productCategories.categoryId)),
+      getLivePromotions(),
+    ]);
 
-  const imgBy = groupBy(imgs, (i) => i.productId);
-  const varBy = groupBy(vars, (v) => v.productId);
-  const catBy = groupBy(cats, (c) => c.productId);
-  const now = new Date();
+    const imgBy = groupBy(imgs, (i) => i.productId);
+    const varBy = groupBy(vars, (v) => v.productId);
+    const catBy = groupBy(cats, (c) => c.productId);
+    const now = new Date();
 
-  return prods
-    .map(({ p, brandName, brandSlug }) => {
-      const categoryIds = (catBy.get(p.id) ?? []).map((c) => c.categoryId);
-      const variants: VariantView[] = (varBy.get(p.id) ?? []).map((v) => ({
-        id: v.id,
-        label: v.label,
-        sizeMl: v.sizeMl,
-        sku: v.sku,
-        stock: v.stock,
-        inStock: v.stock > 0,
-        lowStock: v.stock > 0 && v.stock <= v.lowStockThreshold,
-        ...priceVariant(v, p.id, categoryIds, promos, now),
-      }));
-      const inStockVars = variants.filter((v) => v.inStock);
-      const pool = inStockVars.length ? inStockVars : variants;
-      const from = pool.reduce<VariantView | null>((m, v) => (!m || v.price < m.price ? v : m), null);
-      const pi = imgBy.get(p.id) ?? [];
-      return {
-        id: p.id,
-        slug: p.slug,
-        name: p.name,
-        brand: brandName,
-        brandSlug,
-        tagline: p.tagline,
-        gender: p.gender,
-        concentration: p.concentration,
-        family: p.family,
-        occasions: p.occasions,
-        topNotes: p.topNotes,
-        heartNotes: p.heartNotes,
-        baseNotes: p.baseNotes,
-        longevity: p.longevity,
-        sillage: p.sillage,
-        tags: p.tags,
-        image: pi[0]?.url ?? null,
-        imageAlt: pi[0]?.alt ?? p.name,
-        hoverImage: pi[1]?.url ?? null,
-        rating: Number(p.ratingAvg),
-        ratingCount: p.ratingCount,
-        soldCount: p.soldCount,
-        isNewArrival: p.isNewArrival,
-        isBestseller: p.isBestseller,
-        isFeatured: p.isFeatured,
-        createdAt: p.createdAt,
-        categoryIds,
-        categorySlugs: (catBy.get(p.id) ?? []).map((c) => c.slug),
-        variants,
-        from,
-        inStock: inStockVars.length > 0,
-      } satisfies ProductCardData;
-    })
-    .filter((p) => p.variants.length > 0);
+    return prods
+      .map(({ p, brandName, brandSlug }) => {
+        const categoryIds = (catBy.get(p.id) ?? []).map((c) => c.categoryId);
+        const variants: VariantView[] = (varBy.get(p.id) ?? []).map((v) => ({
+          id: v.id,
+          label: v.label,
+          sizeMl: v.sizeMl,
+          sku: v.sku,
+          stock: v.stock,
+          inStock: v.stock > 0,
+          lowStock: v.stock > 0 && v.stock <= v.lowStockThreshold,
+          ...priceVariant(v, p.id, categoryIds, promos, now),
+        }));
+        const inStockVars = variants.filter((v) => v.inStock);
+        const pool = inStockVars.length ? inStockVars : variants;
+        const from = pool.reduce<VariantView | null>((m, v) => (!m || v.price < m.price ? v : m), null);
+        const pi = imgBy.get(p.id) ?? [];
+        return {
+          id: p.id,
+          slug: p.slug,
+          name: p.name,
+          brand: brandName,
+          brandSlug,
+          tagline: p.tagline,
+          gender: p.gender,
+          concentration: p.concentration,
+          family: p.family,
+          occasions: p.occasions,
+          topNotes: p.topNotes,
+          heartNotes: p.heartNotes,
+          baseNotes: p.baseNotes,
+          longevity: p.longevity,
+          sillage: p.sillage,
+          tags: p.tags,
+          image: pi[0]?.url ?? null,
+          imageAlt: pi[0]?.alt ?? p.name,
+          hoverImage: pi[1]?.url ?? null,
+          rating: Number(p.ratingAvg),
+          ratingCount: p.ratingCount,
+          soldCount: p.soldCount,
+          isNewArrival: p.isNewArrival,
+          isBestseller: p.isBestseller,
+          isFeatured: p.isFeatured,
+          createdAt: p.createdAt,
+          categoryIds,
+          categorySlugs: (catBy.get(p.id) ?? []).map((c) => c.slug),
+          variants,
+          from,
+          inStock: inStockVars.length > 0,
+        } satisfies ProductCardData;
+      })
+      .filter((p) => p.variants.length > 0);
+  } catch {
+    return [];
+  }
 });
 
 function groupBy<T>(arr: T[], key: (t: T) => string) {
@@ -229,62 +233,78 @@ export async function queryCatalog(q: CatalogQuery) {
 }
 
 export async function getFacets() {
-  const [all, brandRows] = await Promise.all([loadCatalog(), db.select().from(brands).orderBy(asc(brands.name))]);
-  const count = <T extends string>(vals: T[]) => {
-    const m = new Map<T, number>();
-    vals.forEach((v) => m.set(v, (m.get(v) ?? 0) + 1));
-    return m;
-  };
-  const brandCounts = count(all.map((p) => p.brandSlug ?? "").filter(Boolean));
-  return {
-    brands: brandRows.filter((b) => brandCounts.has(b.slug)).map((b) => ({ value: b.slug, label: b.name, count: brandCounts.get(b.slug)! })),
-    concentrations: [...count(all.map((p) => p.concentration))].map(([value, count]) => ({ value, label: value, count })),
-    families: [...count(all.map((p) => p.family))].sort().map(([value, count]) => ({ value, label: value, count })),
-    occasions: [...count(all.flatMap((p) => p.occasions))].map(([value, count]) => ({ value, label: value, count })),
-  };
+  try {
+    const [all, brandRows] = await Promise.all([loadCatalog(), db.select().from(brands).orderBy(asc(brands.name))]);
+    const count = <T extends string>(vals: T[]) => {
+      const m = new Map<T, number>();
+      vals.forEach((v) => m.set(v, (m.get(v) ?? 0) + 1));
+      return m;
+    };
+    const brandCounts = count(all.map((p) => p.brandSlug ?? "").filter(Boolean));
+    return {
+      brands: brandRows.filter((b) => brandCounts.has(b.slug)).map((b) => ({ value: b.slug, label: b.name, count: brandCounts.get(b.slug)! })),
+      concentrations: [...count(all.map((p) => p.concentration))].map(([value, count]) => ({ value, label: value, count })),
+      families: [...count(all.map((p) => p.family))].sort().map(([value, count]) => ({ value, label: value, count })),
+      occasions: [...count(all.flatMap((p) => p.occasions))].map(([value, count]) => ({ value, label: value, count })),
+    };
+  } catch {
+    return { brands: [], concentrations: [], families: [], occasions: [] };
+  }
 }
 
 export async function getProductBySlug(slug: string) {
-  const all = await loadCatalog();
-  const card = all.find((p) => p.slug === slug);
-  if (!card) return null;
-  const [full, images, cats, revs] = await Promise.all([
-    db.query.products.findFirst({ where: eq(products.id, card.id) }),
-    db.select().from(productImages).where(eq(productImages.productId, card.id)).orderBy(asc(productImages.sortOrder)),
-    card.categoryIds.length ? db.select().from(categories).where(inArray(categories.id, card.categoryIds)) : Promise.resolve([]),
-    db
-      .select()
-      .from(reviews)
-      .where(and(eq(reviews.productId, card.id), eq(reviews.status, "approved")))
-      .orderBy(desc(reviews.createdAt))
-      .limit(30),
-  ]);
-  const related = all
-    .filter((p) => p.id !== card.id)
-    .map((p) => ({
-      p,
-      score:
-        (p.family === card.family ? 3 : 0) +
-        (p.gender === card.gender || p.gender === "unisex" ? 1 : 0) +
-        p.categoryIds.filter((c) => card.categoryIds.includes(c)).length +
-        [...p.topNotes, ...p.heartNotes, ...p.baseNotes].filter((n) => [...card.topNotes, ...card.heartNotes, ...card.baseNotes].includes(n)).length,
-    }))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 5)
-    .map((x) => x.p);
-  return { card, product: full!, images, categories: cats, reviews: revs, related };
+  try {
+    const all = await loadCatalog();
+    const card = all.find((p) => p.slug === slug);
+    if (!card) return null;
+    const [full, images, cats, revs] = await Promise.all([
+      db.query.products.findFirst({ where: eq(products.id, card.id) }),
+      db.select().from(productImages).where(eq(productImages.productId, card.id)).orderBy(asc(productImages.sortOrder)),
+      card.categoryIds.length ? db.select().from(categories).where(inArray(categories.id, card.categoryIds)) : Promise.resolve([]),
+      db
+        .select()
+        .from(reviews)
+        .where(and(eq(reviews.productId, card.id), eq(reviews.status, "approved")))
+        .orderBy(desc(reviews.createdAt))
+        .limit(30),
+    ]);
+    const related = all
+      .filter((p) => p.id !== card.id)
+      .map((p) => ({
+        p,
+        score:
+          (p.family === card.family ? 3 : 0) +
+          (p.gender === card.gender || p.gender === "unisex" ? 1 : 0) +
+          p.categoryIds.filter((c) => card.categoryIds.includes(c)).length +
+          [...p.topNotes, ...p.heartNotes, ...p.baseNotes].filter((n) => [...card.topNotes, ...card.heartNotes, ...card.baseNotes].includes(n)).length,
+      }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 5)
+      .map((x) => x.p);
+    return { card, product: full!, images, categories: cats, reviews: revs, related };
+  } catch {
+    return null;
+  }
 }
 
 export async function getHomeCategories() {
-  return db
-    .select()
-    .from(categories)
-    .where(and(eq(categories.isActive, true), eq(categories.showOnHome, true)))
-    .orderBy(asc(categories.sortOrder));
+  try {
+    return await db
+      .select()
+      .from(categories)
+      .where(and(eq(categories.isActive, true), eq(categories.showOnHome, true)))
+      .orderBy(asc(categories.sortOrder));
+  } catch {
+    return [];
+  }
 }
 
 export async function getAllCategories() {
-  return db.select().from(categories).where(eq(categories.isActive, true)).orderBy(asc(categories.sortOrder));
+  try {
+    return await db.select().from(categories).where(eq(categories.isActive, true)).orderBy(asc(categories.sortOrder));
+  } catch {
+    return [];
+  }
 }
 
 export function categoryHref(c: { slug: string; href: string | null }) {

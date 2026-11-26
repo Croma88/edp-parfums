@@ -14,11 +14,16 @@ export const dynamic = "force-dynamic";
 export default async function WishlistPage() {
   const user = await getCurrentUser();
   const vid = user ? null : await getVisitorId(false);
-  const rows = user
-    ? await db.select().from(wishlistItems).where(eq(wishlistItems.userId, user.id))
-    : vid
-      ? await db.select().from(wishlistItems).where(eq(wishlistItems.visitorId, vid))
-      : [];
+  let rows: typeof wishlistItems.$inferSelect[] = [];
+  try {
+    rows = user
+      ? await db.select().from(wishlistItems).where(eq(wishlistItems.userId, user.id))
+      : vid
+        ? await db.select().from(wishlistItems).where(eq(wishlistItems.visitorId, vid))
+        : [];
+  } catch {
+    rows = [];
+  }
   const ids = new Set(rows.map((r) => r.productId));
   const items = (await loadCatalog()).filter((p) => ids.has(p.id));
   return (

@@ -17,7 +17,12 @@ async function lookup(number: string, contact: string) {
   const c = contact.trim().toLowerCase();
   const phone = normalizeKenyanPhone(c);
   if (o.email.toLowerCase() !== c && (!phone || phone !== o.phone)) return null;
-  const events = await db.select().from(orderEvents).where(eq(orderEvents.orderId, o.id)).orderBy(desc(orderEvents.createdAt));
+  let events: typeof orderEvents.$inferSelect[] = [];
+  try {
+    events = await db.select().from(orderEvents).where(eq(orderEvents.orderId, o.id)).orderBy(desc(orderEvents.createdAt));
+  } catch {
+    events = [];
+  }
   return { o, events: events.filter((e) => !e.isInternal) };
 }
 

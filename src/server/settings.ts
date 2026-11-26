@@ -18,15 +18,19 @@ function merge<T>(base: T, override: unknown): T {
 }
 
 export const getSettings = cache(async (): Promise<SiteSettings> => {
-  const rows = await db.select().from(siteSettings);
-  const out = { ...DEFAULT_SETTINGS } as SiteSettings;
-  for (const r of rows) {
-    const key = r.key as SettingKey;
-    if (key in DEFAULT_SETTINGS) {
-      (out as Record<string, unknown>)[key] = merge(DEFAULT_SETTINGS[key], r.value);
+  try {
+    const rows = await db.select().from(siteSettings);
+    const out = { ...DEFAULT_SETTINGS } as SiteSettings;
+    for (const r of rows) {
+      const key = r.key as SettingKey;
+      if (key in DEFAULT_SETTINGS) {
+        (out as Record<string, unknown>)[key] = merge(DEFAULT_SETTINGS[key], r.value);
+      }
     }
+    return out;
+  } catch {
+    return { ...DEFAULT_SETTINGS } as SiteSettings;
   }
-  return out;
 });
 
 export async function saveSetting<K extends SettingKey>(key: K, value: SiteSettings[K]) {

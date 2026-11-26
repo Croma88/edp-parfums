@@ -8,17 +8,37 @@ import { requireUser } from "@/server/auth";
 import { AddressForm, ProfileForm } from "./AuthForms";
 import { deleteAddressAction, logoutAction } from "./actions";
 
+type OrderWithRelations = typeof orders.$inferSelect & {
+  items: { productName: string }[];
+  payments: { mpesaReceipt: string | null }[];
+};
+
 export const metadata: Metadata = { title: "My account", robots: { index: false } };
 export const dynamic = "force-dynamic";
 
 export default async function AccountPage() {
   const u = await requireUser();
-  const [[me], myOrders, addrs] = await Promise.all([
-    db.select().from(users).where(eq(users.id, u.id)),
-    db.query.orders.findMany({ where: eq(orders.userId, u.id), orderBy: [desc(orders.createdAt)], with: { items: true, payments: { where: eq(payments.status, "success") } }, limit: 50 }),
-    db.select().from(addresses).where(eq(addresses.userId, u.id)).orderBy(desc(addresses.isDefault)),
-  ]);
+  let me: typeof users.$inferSelect | undefined;
+  let myOrders: OrderWithRelations[] = [];
+  let addrs: typeof addresses.$inferSelect[] = [];
+  try {
+    [me, myOrders, addrs] = await Promise.all([
+      db.select().from(users).where(eq(users.id, u.id)).then((r) => r[0]),
+      db.query.orders.findMany({ where: eq(orders.userId, u.id), orderBy: [desc(orders.createdAt)], with: { items: true, payments: { where: eq(payments.status, "success") } }, limit: 50 }) as Promise<OrderWithRelations[]>,
+      db.select().from(addresses).where(eq(addresses.userId, u.id)).orderBy(desc(addresses.isDefault)),
+    ]);
+  } catch {
+    // DB unavailable — render with empties
+  }
   const visible = myOrders.filter((o) => o.status !== "cancelled" || o.paymentStatus !== "unpaid");
+  if (!me) {
+    return (
+      <div className="container-site pb-24 pt-12 sm:pt-16">
+        <h1 className="text-[46px] sm:text-[60px]">Hello, {u.name.split(" ")[0]}</h1>
+        <p className="mt-3 text-[15px] text-stone-600">We couldn&apos;t load your account details right now. Please try again shortly.</p>
+      </div>
+    );
+  }
 
   return (
     <div className="container-site pb-24 pt-12 sm:pt-16">
@@ -76,9 +96,9 @@ export default async function AccountPage() {
       <div className="mt-20 grid gap-16 lg:grid-cols-2">
         <section aria-labelledby="details-h">
           <h2 id="details-h" className="text-[32px]">Your details</h2>
-          <p className="mt-2 text-[13.5px] text-stone-500">{me!.email}</p>
+          <p className="mt-2 text-[13.5px] text-stone-500">{me.email}</p>
           <div className="mt-6">
-            <ProfileForm name={me!.name} phone={me!.phone ? me!.phone.replace(/^254/, "0") : ""} marketing={me!.marketingConsent} />
+            <ProfileForm name={me.name} phone={me.phone ? me.phone.replace(/^254/, "0") : ""} marketing={me.marketingConsent} />
           </div>
         </section>
         <section aria-labelledby="addr-h">
