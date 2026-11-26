@@ -1,0 +1,86 @@
+@import "@fontsource-variable/cormorant-garamond/wght.css";
+@import "@fontsource-variable/cormorant-garamond/wght-italic.css";
+@import "@fontsource-variable/dm-sans/wght.css";
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --header-h: 76px;
+  }
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-ivory font-sans text-[15px] leading-relaxed text-charcoal;
+    font-feature-settings: "ss01", "kern";
+  }
+  h1, h2, h3, h4 {
+    @apply font-serif font-light;
+    letter-spacing: -0.01em;
+    line-height: 1.04;
+    text-wrap: balance;
+  }
+  p { text-wrap: pretty; }
+  ::selection { background: #E9DED0; color: #090909; }
+  :focus-visible { outline: 1px solid #B99A62; outline-offset: 3px; }
+  input, select, textarea { font-size: 16px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  }
+}
+
+@layer components {
+  .container-site { @apply mx-auto w-full max-w-site px-5 sm:px-8 lg:px-12; }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 whitespace-nowrap px-7 py-[15px] text-[11px] font-medium uppercase tracking-luxe transition-colors duration-300 ease-luxe disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-dark { @apply btn bg-charcoal text-ivory hover:bg-ink; }
+  .btn-light { @apply btn bg-ivory text-charcoal hover:bg-white; }
+  .btn-outline { @apply btn border border-charcoal/80 text-charcoal hover:bg-charcoal hover:text-ivory; }
+  .btn-outline-light { @apply btn border border-ivory/70 text-ivory hover:bg-ivory hover:text-charcoal; }
+  .btn-gold { @apply btn bg-gold text-ink hover:bg-gold-light; }
+
+  .link-underline {
+    @apply relative inline-block pb-1 text-[11px] font-medium uppercase tracking-luxe;
+  }
+  .link-underline::after {
+    content: "";
+    @apply absolute bottom-0 left-0 h-px w-full origin-left bg-current transition-transform duration-500 ease-luxe;
+  }
+  .link-underline:hover::after { transform: scaleX(0.3); }
+
+  .field {
+    @apply w-full border border-stone-300 bg-white/70 px-4 py-3 text-[15px] text-charcoal placeholder:text-stone-400 transition-colors focus:border-charcoal focus:outline-none;
+  }
+  .field-label { @apply mb-1.5 block text-[13px] text-stone-600; }
+
+  .arch { border-radius: 999px 999px 0 0; }
+
+  .hairline { @apply h-px w-full bg-charcoal/10; }
+
+  .prose-amani p { @apply mb-5 max-w-[68ch] leading-[1.8] text-stone-700; }
+  .prose-amani h2 { @apply mb-4 mt-10 text-3xl; }
+
+  /* admin */
+  .a-card { @apply border border-white/[0.06] bg-[#1d1a16]; }
+  .a-input { color-scheme: dark; @apply w-full border border-white/10 bg-[#141210] px-3 py-2.5 text-sm text-ivory placeholder:text-stone-500 focus:border-gold/70 focus:outline-none; }
+  .a-label { @apply mb-1.5 block text-xs text-stone-400; }
+  .a-btn { @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-medium tracking-wide transition-colors disabled:opacity-50; }
+  .a-btn-primary { @apply a-btn bg-gold text-ink hover:bg-gold-light; }
+  .a-btn-ghost { @apply a-btn border border-white/10 text-stone-200 hover:border-white/25 hover:bg-white/5; }
+  .a-btn-danger { @apply a-btn border border-red-400/30 text-red-300 hover:bg-red-500/10; }
+  .a-th { @apply px-4 py-3 text-left text-[11px] font-medium uppercase tracking-wider text-stone-500; }
+  .a-td { @apply border-t border-white/[0.05] px-4 py-3 text-sm; }
+}
+
+@layer utilities {
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+  .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+}

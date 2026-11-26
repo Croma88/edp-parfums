@@ -1,0 +1,53 @@
+import "server-only";
+import { and, asc, eq } from "drizzle-orm";
+import { db } from "@/db";
+import { deliveryRates, deliveryZones } from "@/db/schema";
+
+export type RateOption = {
+  id: string;
+  name: string;
+  description: string | null;
+  baseFee: number;
+  fee: number;
+  freeOver: number | null;
+  etaLabel: string;
+  zone: string;
+};
+
+export async function getRatesForCounty(county: string, orderValue: number): Promise<RateOption[]> {
+  const zones = await db.query.deliveryZones.findMany({
+    where: eq(deliveryZones.isActive, true),
+    orderBy: [asc(deliveryZones.sortOrder)],
+    with: { rates: { where: eq(deliveryRates.isActive, true), orderBy: [asc(deliveryRates.sortOrder)] } },
+  });
+  const c = county.trim().toLowerCase();
+  const zone =
+    zones.find((z) => z.counties.some((x) => x.toLowerCase() === c)) ?? zones.find((z) => z.counties.length === 0);
+  if (!zone) return [];
+  return zone.rates.map((r) => ({
+    id: r.id,
+    name: r.name,
+    description: r.description,
+    baseFee: r.fee,
+    fee: r.freeOver != null && orderValue >= r.freeOver ? 0 : r.fee,
+    freeOver: r.freeOver,
+    etaLabel: r.etaLabel,
+    zone: zone.name,
+  }));
+}
+
+export async function getRate(rateId: string, county: string, orderValue: number) {
+  const rates = await getRatesForCounty(county, orderValue);
+  return rates.find((r) => r.id === rateId) ?? null;
+}
+
+/** lowest free-delivery threshold, used for the "you're X away from free delivery" nudge */
+export async function freeDeliveryThreshold() {
+  const r = await db
+    .select({ freeOver: deliveryRates.freeOver })
+    .from(deliveryRates)
+    .innerJoin(deliveryZones, eq(deliveryZones.id, deliveryRates.zoneId))
+    .where(and(eq(deliveryRates.isActive, true), eq(deliveryZones.isActive, true)));
+  const vals = r.map((x) => x.freeOver).filter((x): x is number => x != null && x > 0);
+  return vals.length ? Math.min(...vals) : null;
+}
