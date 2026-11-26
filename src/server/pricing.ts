@@ -61,17 +61,55 @@ function isItemLevelAuto(p: Promotion) {
 }
 
 export const getLivePromotions = cache(async (): Promise<Promotion[]> => {
-  const rows = await db
-    .select()
-    .from(promotions)
-    .where(
-      and(
-        eq(promotions.isActive, true),
-        sql`(${promotions.startsAt} is null or ${promotions.startsAt} <= now())`,
-        sql`(${promotions.endsAt} is null or ${promotions.endsAt} > now())`,
-      ),
-    );
-  return rows.filter((p) => isPromoLive(p));
+  try {
+    const rows = await db
+      .select()
+      .from(promotions)
+      .where(
+        and(
+          eq(promotions.isActive, true),
+          sql`(${promotions.startsAt} is null or ${promotions.startsAt} <= now())`,
+          sql`(${promotions.endsAt} is null or ${promotions.endsAt} > now())`,
+        ),
+      );
+    return rows.filter((p) => isPromoLive(p));
+  } catch {
+    const { supabase } = await import("@/db/supabase");
+    if (!supabase) return [];
+    const { data } = await supabase.from("promotions").select("*").eq("is_active", true);
+    const now = new Date();
+    return ((data as { id: string; name: string; code: string | null; type: string; value: number; scope: string; product_ids: string[] | null; category_ids: string[] | null; min_subtotal: number; max_discount: number | null; usage_limit: number | null; usage_count: number; per_customer_limit: number | null; first_order_only: boolean; starts_at: string | null; ends_at: string | null; is_active: boolean; show_badge: boolean; badge_label: string | null }[] | null) ?? [])
+      .filter((p) => {
+        const startsOk = !p.starts_at || new Date(p.starts_at) <= now;
+        const endsOk = !p.ends_at || new Date(p.ends_at) > now;
+        const usageOk = p.usage_limit == null || p.usage_count < p.usage_limit;
+        return startsOk && endsOk && usageOk;
+      })
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        description: null,
+        code: p.code,
+        type: p.type as Promotion["type"],
+        value: p.value,
+        scope: p.scope as Promotion["scope"],
+        productIds: p.product_ids ?? [],
+        categoryIds: p.category_ids ?? [],
+        minSubtotal: p.min_subtotal,
+        maxDiscount: p.max_discount,
+        usageLimit: p.usage_limit,
+        usageCount: p.usage_count,
+        perCustomerLimit: p.per_customer_limit,
+        firstOrderOnly: p.first_order_only,
+        startsAt: p.starts_at ? new Date(p.starts_at) : null,
+        endsAt: p.ends_at ? new Date(p.ends_at) : null,
+        isActive: p.is_active,
+        showBadge: p.show_badge,
+        badgeLabel: p.badge_label,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }));
+  }
 });
 
 function unitDiscount(p: Promotion, unit: number) {
@@ -127,29 +165,37 @@ export type PricedLine = {
 export type AppliedDiscount = { promotionId: string; name: string; amount: number; code: string | null };
 
 async function hasPaidOrder(c: Customer) {
-  const conds = [];
-  if (c.userId) conds.push(eq(orders.userId, c.userId));
-  if (c.email) conds.push(sql`lower(${orders.email}) = ${c.email.toLowerCase()}`);
-  if (c.phone) conds.push(eq(orders.phone, c.phone));
-  if (!conds.length) return false;
-  const r = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(orders)
-    .where(and(or(...conds), inArray(orders.paymentStatus, ["paid", "refunded", "partially_refunded"])));
-  return (r[0]?.n ?? 0) > 0;
+  try {
+    const conds = [];
+    if (c.userId) conds.push(eq(orders.userId, c.userId));
+    if (c.email) conds.push(sql`lower(${orders.email}) = ${c.email.toLowerCase()}`);
+    if (c.phone) conds.push(eq(orders.phone, c.phone));
+    if (!conds.length) return false;
+    const r = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(orders)
+      .where(and(or(...conds), inArray(orders.paymentStatus, ["paid", "refunded", "partially_refunded"])));
+    return (r[0]?.n ?? 0) > 0;
+  } catch {
+    return false;
+  }
 }
 
 async function customerRedemptions(promotionId: string, c: Customer) {
-  const conds = [];
-  if (c.userId) conds.push(eq(promotionRedemptions.userId, c.userId));
-  if (c.email) conds.push(sql`lower(${promotionRedemptions.email}) = ${c.email.toLowerCase()}`);
-  if (c.phone) conds.push(eq(promotionRedemptions.phone, c.phone));
-  if (!conds.length) return 0;
-  const r = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(promotionRedemptions)
-    .where(and(eq(promotionRedemptions.promotionId, promotionId), or(...conds)));
-  return r[0]?.n ?? 0;
+  try {
+    const conds = [];
+    if (c.userId) conds.push(eq(promotionRedemptions.userId, c.userId));
+    if (c.email) conds.push(sql`lower(${promotionRedemptions.email}) = ${c.email.toLowerCase()}`);
+    if (c.phone) conds.push(eq(promotionRedemptions.phone, c.phone));
+    if (!conds.length) return 0;
+    const r = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(promotionRedemptions)
+      .where(and(eq(promotionRedemptions.promotionId, promotionId), or(...conds)));
+    return r[0]?.n ?? 0;
+  } catch {
+    return 0;
+  }
 }
 
 function promoAmount(p: Promotion, lines: PricedLine[]) {
@@ -209,7 +255,12 @@ export async function computeCartDiscounts(opts: {
   if (code) {
     const p = promos.find((x) => x.code?.toUpperCase() === code);
     if (!p) {
-      const exists = await db.select({ id: promotions.id }).from(promotions).where(sql`upper(${promotions.code}) = ${code}`).limit(1);
+      let exists: { id: string }[] = [];
+    try {
+      exists = await db.select({ id: promotions.id }).from(promotions).where(sql`upper(${promotions.code}) = ${code}`).limit(1);
+    } catch {
+      exists = [];
+    }
       couponError = exists.length ? "This code has expired or is no longer available." : "We don't recognise that code.";
     } else if (subtotal < p.minSubtotal) {
       couponError = `Spend KES ${p.minSubtotal.toLocaleString("en-KE")} or more to use this code.`;

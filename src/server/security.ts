@@ -51,16 +51,21 @@ export function assertSameOrigin(req: Request) {
  * Fixed-window rate limiter backed by Postgres, so limits hold across serverless instances.
  */
 export async function rateLimit(key: string, limit: number, windowSeconds: number) {
-  const res = await db.execute<{ count: number }>(sql`
-    insert into rate_limits (key, count, reset_at)
-    values (${key}, 1, now() + make_interval(secs => ${windowSeconds}))
-    on conflict (key) do update set
-      count = case when rate_limits.reset_at < now() then 1 else rate_limits.count + 1 end,
-      reset_at = case when rate_limits.reset_at < now() then now() + make_interval(secs => ${windowSeconds}) else rate_limits.reset_at end
-    returning count
-  `);
-  const count = Number(res.rows[0]?.count ?? 0);
-  if (count > limit) throw new HttpError(429, "Too many requests. Please wait a moment and try again.");
+  try {
+    const res = await db.execute<{ count: number }>(sql`
+      insert into rate_limits (key, count, reset_at)
+      values (${key}, 1, now() + make_interval(secs => ${windowSeconds}))
+      on conflict (key) do update set
+        count = case when rate_limits.reset_at < now() then 1 else rate_limits.count + 1 end,
+        reset_at = case when rate_limits.reset_at < now() then now() + make_interval(secs => ${windowSeconds}) else rate_limits.reset_at end
+      returning count
+    `);
+    const count = Number(res.rows[0]?.count ?? 0);
+    if (count > limit) throw new HttpError(429, "Too many requests. Please wait a moment and try again.");
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+    // DB unavailable — skip rate limiting rather than blocking all requests
+  }
 }
 
 export async function audit(

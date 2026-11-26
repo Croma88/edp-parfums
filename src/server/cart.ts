@@ -7,6 +7,7 @@ import { getCurrentUser } from "./auth";
 import { loadCatalog } from "./catalog";
 import { computeCartDiscounts, type AppliedDiscount, type Customer } from "./pricing";
 import { HttpError } from "./security";
+import * as sbCart from "./sb-cart";
 
 export const CART_COOKIE = "amani_cart";
 const MAX_QTY = 10;
@@ -66,141 +67,156 @@ async function cookieCartId() {
 
 /** Resolve the current cart id without creating one. */
 export async function currentCartId(): Promise<string | null> {
-  const user = await getCurrentUser();
-  if (user) {
-    const r = await db
-      .select({ id: carts.id })
-      .from(carts)
-      .where(and(eq(carts.userId, user.id), eq(carts.status, "active")))
-      .orderBy(desc(carts.updatedAt))
-      .limit(1);
-    if (r[0]) return r[0].id;
+  try {
+    const user = await getCurrentUser();
+    if (user) {
+      const r = await db
+        .select({ id: carts.id })
+        .from(carts)
+        .where(and(eq(carts.userId, user.id), eq(carts.status, "active")))
+        .orderBy(desc(carts.updatedAt))
+        .limit(1);
+      if (r[0]) return r[0].id;
+    }
+    const id = await cookieCartId();
+    if (!id) return null;
+    const r = await db.select({ id: carts.id, status: carts.status, userId: carts.userId }).from(carts).where(eq(carts.id, id)).limit(1);
+    if (!r[0] || r[0].status !== "active") return null;
+    if (r[0].userId && r[0].userId !== user?.id) return null;
+    return r[0].id;
+  } catch {
+    return await sbCart.sbCurrentCartId();
   }
-  const id = await cookieCartId();
-  if (!id) return null;
-  const r = await db.select({ id: carts.id, status: carts.status, userId: carts.userId }).from(carts).where(eq(carts.id, id)).limit(1);
-  if (!r[0] || r[0].status !== "active") return null;
-  if (r[0].userId && r[0].userId !== user?.id) return null;
-  return r[0].id;
 }
 
 async function getOrCreateCartId(): Promise<string> {
-  const existing = await currentCartId();
-  if (existing) return existing;
-  const user = await getCurrentUser();
-  const [c] = await db
-    .insert(carts)
-    .values({ userId: user?.id ?? null, email: user?.email ?? null, name: user?.name ?? null, phone: user?.phone ?? null })
-    .returning({ id: carts.id });
-  (await cookies()).set(CART_COOKIE, c!.id, {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
-    maxAge: 60 * 60 * 24 * 60,
-  });
-  return c!.id;
+  try {
+    const existing = await currentCartId();
+    if (existing) return existing;
+    const user = await getCurrentUser();
+    const [c] = await db
+      .insert(carts)
+      .values({ userId: user?.id ?? null, email: user?.email ?? null, name: user?.name ?? null, phone: user?.phone ?? null })
+      .returning({ id: carts.id });
+    (await cookies()).set(CART_COOKIE, c!.id, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 60,
+    });
+    return c!.id;
+  } catch {
+    return await sbCart.sbGetOrCreateCartId();
+  }
 }
 
 /** Called after login/registration: attach the guest cart to the user, merging with any saved cart. */
 export async function mergeGuestCartIntoUser(userId: string) {
-  const guestId = await cookieCartId();
-  const userCart = await db
-    .select({ id: carts.id })
-    .from(carts)
-    .where(and(eq(carts.userId, userId), eq(carts.status, "active")))
-    .orderBy(desc(carts.updatedAt))
-    .limit(1);
-  if (!guestId) return;
-  const guest = await db.select().from(carts).where(eq(carts.id, guestId)).limit(1);
-  if (!guest[0] || guest[0].status !== "active" || (guest[0].userId && guest[0].userId !== userId)) return;
-  if (!userCart[0]) {
-    await db.update(carts).set({ userId, updatedAt: new Date() }).where(eq(carts.id, guestId));
-    return;
+  try {
+    const guestId = await cookieCartId();
+    const userCart = await db
+      .select({ id: carts.id })
+      .from(carts)
+      .where(and(eq(carts.userId, userId), eq(carts.status, "active")))
+      .orderBy(desc(carts.updatedAt))
+      .limit(1);
+    if (!guestId) return;
+    const guest = await db.select().from(carts).where(eq(carts.id, guestId)).limit(1);
+    if (!guest[0] || guest[0].status !== "active" || (guest[0].userId && guest[0].userId !== userId)) return;
+    if (!userCart[0]) {
+      await db.update(carts).set({ userId, updatedAt: new Date() }).where(eq(carts.id, guestId));
+      return;
+    }
+    if (userCart[0].id === guestId) return;
+    const items = await db.select().from(cartItems).where(eq(cartItems.cartId, guestId));
+    for (const it of items) {
+      await db
+        .insert(cartItems)
+        .values({ cartId: userCart[0].id, variantId: it.variantId, quantity: it.quantity })
+        .onConflictDoUpdate({
+          target: [cartItems.cartId, cartItems.variantId],
+          set: { quantity: sql`least(${cartItems.quantity} + ${it.quantity}, ${MAX_QTY})` },
+        });
+    }
+    await db.delete(carts).where(eq(carts.id, guestId));
+    (await cookies()).set(CART_COOKIE, userCart[0].id, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 60 });
+  } catch {
+    await sbCart.sbMergeGuestCartIntoUser(userId);
   }
-  if (userCart[0].id === guestId) return;
-  const items = await db.select().from(cartItems).where(eq(cartItems.cartId, guestId));
-  for (const it of items) {
-    await db
-      .insert(cartItems)
-      .values({ cartId: userCart[0].id, variantId: it.variantId, quantity: it.quantity })
-      .onConflictDoUpdate({
-        target: [cartItems.cartId, cartItems.variantId],
-        set: { quantity: sql`least(${cartItems.quantity} + ${it.quantity}, ${MAX_QTY})` },
-      });
-  }
-  await db.delete(carts).where(eq(carts.id, guestId));
-  (await cookies()).set(CART_COOKIE, userCart[0].id, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 60 });
 }
 
 export async function getCart(opts: { customer?: Customer | null; strict?: boolean; cartId?: string } = {}): Promise<CartView> {
-  const id = opts.cartId ?? (await currentCartId());
-  if (!id) return EMPTY;
-  const [cartRow] = await db.select().from(carts).where(eq(carts.id, id)).limit(1);
-  if (!cartRow) return EMPTY;
-  const items = await db.select().from(cartItems).where(eq(cartItems.cartId, id)).orderBy(cartItems.createdAt);
-  const catalog = await loadCatalog();
-  const byVariant = new Map(catalog.flatMap((p) => p.variants.map((v) => [v.id, { p, v }] as const)));
+  try {
+    const id = opts.cartId ?? (await currentCartId());
+    if (!id) return EMPTY;
+    const [cartRow] = await db.select().from(carts).where(eq(carts.id, id)).limit(1);
+    if (!cartRow) return EMPTY;
+    const items = await db.select().from(cartItems).where(eq(cartItems.cartId, id)).orderBy(cartItems.createdAt);
+    const catalog = await loadCatalog();
+    const byVariant = new Map(catalog.flatMap((p) => p.variants.map((v) => [v.id, { p, v }] as const)));
 
-  const lines: CartLine[] = [];
-  for (const it of items) {
-    const hit = byVariant.get(it.variantId);
-    if (!hit) {
-      // product deactivated or variant removed, drop silently
-      await db.delete(cartItems).where(eq(cartItems.id, it.id));
-      continue;
+    const lines: CartLine[] = [];
+    for (const it of items) {
+      const hit = byVariant.get(it.variantId);
+      if (!hit) {
+        await db.delete(cartItems).where(eq(cartItems.id, it.id));
+        continue;
+      }
+      const { p, v } = hit;
+      let issue: string | null = null;
+      if (v.stock <= 0) issue = "Sold out, please remove to continue.";
+      else if (it.quantity > v.stock) issue = `Only ${v.stock} available.`;
+      lines.push({
+        id: it.id,
+        variantId: v.id,
+        productId: p.id,
+        slug: p.slug,
+        name: p.name,
+        brand: p.brand,
+        concentration: p.concentration,
+        image: p.image,
+        label: v.label,
+        sku: v.sku,
+        unitPrice: v.price,
+        original: v.original,
+        quantity: it.quantity,
+        lineTotal: v.price * it.quantity,
+        stock: v.stock,
+        issue,
+      });
     }
-    const { p, v } = hit;
-    let issue: string | null = null;
-    if (v.stock <= 0) issue = "Sold out, please remove to continue.";
-    else if (it.quantity > v.stock) issue = `Only ${v.stock} available.`;
-    lines.push({
-      id: it.id,
-      variantId: v.id,
-      productId: p.id,
-      slug: p.slug,
-      name: p.name,
-      brand: p.brand,
-      concentration: p.concentration,
-      image: p.image,
-      label: v.label,
-      sku: v.sku,
-      unitPrice: v.price,
-      original: v.original,
-      quantity: it.quantity,
-      lineTotal: v.price * it.quantity,
-      stock: v.stock,
-      issue,
+
+    const user = await getCurrentUser();
+    const customer: Customer = opts.customer ?? { userId: user?.id, email: cartRow.email ?? user?.email, phone: cartRow.phone ?? user?.phone };
+    const priced = await computeCartDiscounts({
+      lines: lines.map((l) => ({
+        productId: l.productId,
+        categoryIds: byVariant.get(l.variantId)!.p.categoryIds,
+        unitPrice: l.unitPrice,
+        quantity: l.quantity,
+      })),
+      couponCode: cartRow.couponCode,
+      customer,
+      strict: opts.strict,
     });
+
+    return {
+      id,
+      lines,
+      count: lines.reduce((s, l) => s + l.quantity, 0),
+      subtotal: priced.subtotal,
+      discounts: priced.discounts,
+      discountTotal: priced.discountTotal,
+      total: priced.subtotal - priced.discountTotal,
+      couponCode: cartRow.couponCode,
+      couponError: priced.couponError,
+      couponNote: priced.couponNote,
+      hasIssues: lines.some((l) => l.issue),
+    };
+  } catch {
+    return await sbCart.sbGetCart();
   }
-
-  const user = await getCurrentUser();
-  const customer: Customer = opts.customer ?? { userId: user?.id, email: cartRow.email ?? user?.email, phone: cartRow.phone ?? user?.phone };
-  const priced = await computeCartDiscounts({
-    lines: lines.map((l) => ({
-      productId: l.productId,
-      categoryIds: byVariant.get(l.variantId)!.p.categoryIds,
-      unitPrice: l.unitPrice,
-      quantity: l.quantity,
-    })),
-    couponCode: cartRow.couponCode,
-    customer,
-    strict: opts.strict,
-  });
-
-  return {
-    id,
-    lines,
-    count: lines.reduce((s, l) => s + l.quantity, 0),
-    subtotal: priced.subtotal,
-    discounts: priced.discounts,
-    discountTotal: priced.discountTotal,
-    total: priced.subtotal - priced.discountTotal,
-    couponCode: cartRow.couponCode,
-    couponError: priced.couponError,
-    couponNote: priced.couponNote,
-    hasIssues: lines.some((l) => l.issue),
-  };
 }
 
 async function assertVariantAvailable(variantId: string, wantQty: number) {
@@ -213,41 +229,53 @@ async function assertVariantAvailable(variantId: string, wantQty: number) {
 }
 
 export async function addToCart(variantId: string, quantity: number) {
-  const qty = Math.max(1, Math.min(MAX_QTY, Math.floor(quantity)));
-  const cartId = await getOrCreateCartId();
-  const existing = await db
-    .select({ quantity: cartItems.quantity })
-    .from(cartItems)
-    .where(and(eq(cartItems.cartId, cartId), eq(cartItems.variantId, variantId)))
-    .limit(1);
-  const newQty = Math.min(MAX_QTY, (existing[0]?.quantity ?? 0) + qty);
-  await assertVariantAvailable(variantId, newQty);
-  await db
-    .insert(cartItems)
-    .values({ cartId, variantId, quantity: newQty })
-    .onConflictDoUpdate({ target: [cartItems.cartId, cartItems.variantId], set: { quantity: newQty } });
-  await touch(cartId);
+  try {
+    const qty = Math.max(1, Math.min(MAX_QTY, Math.floor(quantity)));
+    const cartId = await getOrCreateCartId();
+    const existing = await db
+      .select({ quantity: cartItems.quantity })
+      .from(cartItems)
+      .where(and(eq(cartItems.cartId, cartId), eq(cartItems.variantId, variantId)))
+      .limit(1);
+    const newQty = Math.min(MAX_QTY, (existing[0]?.quantity ?? 0) + qty);
+    await assertVariantAvailable(variantId, newQty);
+    await db
+      .insert(cartItems)
+      .values({ cartId, variantId, quantity: newQty })
+      .onConflictDoUpdate({ target: [cartItems.cartId, cartItems.variantId], set: { quantity: newQty } });
+    await touch(cartId);
+  } catch {
+    await sbCart.sbAddToCart(variantId, quantity);
+  }
 }
 
 export async function setLineQuantity(lineId: string, quantity: number) {
-  const cartId = await currentCartId();
-  if (!cartId) throw new HttpError(404, "Your bag is empty.");
-  const [line] = await db.select().from(cartItems).where(and(eq(cartItems.id, lineId), eq(cartItems.cartId, cartId))).limit(1);
-  if (!line) throw new HttpError(404, "Item not found in your bag.");
-  if (quantity <= 0) {
-    await db.delete(cartItems).where(eq(cartItems.id, lineId));
-  } else {
-    const q = Math.min(MAX_QTY, Math.floor(quantity));
-    if (q > line.quantity) await assertVariantAvailable(line.variantId, q);
-    await db.update(cartItems).set({ quantity: q }).where(eq(cartItems.id, lineId));
+  try {
+    const cartId = await currentCartId();
+    if (!cartId) throw new HttpError(404, "Your bag is empty.");
+    const [line] = await db.select().from(cartItems).where(and(eq(cartItems.id, lineId), eq(cartItems.cartId, cartId))).limit(1);
+    if (!line) throw new HttpError(404, "Item not found in your bag.");
+    if (quantity <= 0) {
+      await db.delete(cartItems).where(eq(cartItems.id, lineId));
+    } else {
+      const q = Math.min(MAX_QTY, Math.floor(quantity));
+      if (q > line.quantity) await assertVariantAvailable(line.variantId, q);
+      await db.update(cartItems).set({ quantity: q }).where(eq(cartItems.id, lineId));
+    }
+    await touch(cartId);
+  } catch {
+    await sbCart.sbSetLineQuantity(lineId, quantity);
   }
-  await touch(cartId);
 }
 
 export async function setCoupon(code: string | null) {
-  const cartId = code ? await getOrCreateCartId() : await currentCartId();
-  if (!cartId) return;
-  await db.update(carts).set({ couponCode: code ? code.trim().toUpperCase().slice(0, 40) : null, updatedAt: new Date() }).where(eq(carts.id, cartId));
+  try {
+    const cartId = code ? await getOrCreateCartId() : await currentCartId();
+    if (!cartId) return;
+    await db.update(carts).set({ couponCode: code ? code.trim().toUpperCase().slice(0, 40) : null, updatedAt: new Date() }).where(eq(carts.id, cartId));
+  } catch {
+    await sbCart.sbSetCoupon(code);
+  }
 }
 
 async function touch(cartId: string) {

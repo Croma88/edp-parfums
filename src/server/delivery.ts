@@ -2,38 +2,34 @@ import "server-only";
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { deliveryRates, deliveryZones } from "@/db/schema";
+import { sbGetRatesForCounty, sbGetRate, sbFreeDeliveryThreshold, type RateOption as SbRateOption } from "./sb-cart";
 
-export type RateOption = {
-  id: string;
-  name: string;
-  description: string | null;
-  baseFee: number;
-  fee: number;
-  freeOver: number | null;
-  etaLabel: string;
-  zone: string;
-};
+export type RateOption = SbRateOption;
 
 export async function getRatesForCounty(county: string, orderValue: number): Promise<RateOption[]> {
-  const zones = await db.query.deliveryZones.findMany({
-    where: eq(deliveryZones.isActive, true),
-    orderBy: [asc(deliveryZones.sortOrder)],
-    with: { rates: { where: eq(deliveryRates.isActive, true), orderBy: [asc(deliveryRates.sortOrder)] } },
-  });
-  const c = county.trim().toLowerCase();
-  const zone =
-    zones.find((z) => z.counties.some((x) => x.toLowerCase() === c)) ?? zones.find((z) => z.counties.length === 0);
-  if (!zone) return [];
-  return zone.rates.map((r) => ({
-    id: r.id,
-    name: r.name,
-    description: r.description,
-    baseFee: r.fee,
-    fee: r.freeOver != null && orderValue >= r.freeOver ? 0 : r.fee,
-    freeOver: r.freeOver,
-    etaLabel: r.etaLabel,
-    zone: zone.name,
-  }));
+  try {
+    const zones = await db.query.deliveryZones.findMany({
+      where: eq(deliveryZones.isActive, true),
+      orderBy: [asc(deliveryZones.sortOrder)],
+      with: { rates: { where: eq(deliveryRates.isActive, true), orderBy: [asc(deliveryRates.sortOrder)] } },
+    });
+    const c = county.trim().toLowerCase();
+    const zone =
+      zones.find((z) => z.counties.some((x) => x.toLowerCase() === c)) ?? zones.find((z) => z.counties.length === 0);
+    if (!zone) return [];
+    return zone.rates.map((r) => ({
+      id: r.id,
+      name: r.name,
+      description: r.description,
+      baseFee: r.fee,
+      fee: r.freeOver != null && orderValue >= r.freeOver ? 0 : r.fee,
+      freeOver: r.freeOver,
+      etaLabel: r.etaLabel,
+      zone: zone.name,
+    }));
+  } catch {
+    return await sbGetRatesForCounty(county, orderValue);
+  }
 }
 
 export async function getRate(rateId: string, county: string, orderValue: number) {

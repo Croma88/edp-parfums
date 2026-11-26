@@ -48,88 +48,93 @@ export type CheckoutInput = {
 };
 
 export async function createOrder(input: CheckoutInput, user: SessionUser | null) {
-  const phone = normalizeKenyanPhone(input.phone);
-  if (!phone) throw new HttpError(400, "Please enter a valid Kenyan mobile number, e.g. 0712 345 678.");
-  const email = input.email.trim().toLowerCase();
-  const cart = await getCart({ customer: { userId: user?.id, email, phone }, strict: true });
-  if (!cart.id || !cart.lines.length) throw new HttpError(400, "Your bag is empty.");
-  if (cart.hasIssues) throw new HttpError(409, "Some items in your bag are no longer available in the requested quantity. Please review your bag.");
-  if (cart.couponCode && cart.couponError) throw new HttpError(400, `Coupon ${cart.couponCode}: ${cart.couponError}`);
+  try {
+    const phone = normalizeKenyanPhone(input.phone);
+    if (!phone) throw new HttpError(400, "Please enter a valid Kenyan mobile number, e.g. 0712 345 678.");
+    const email = input.email.trim().toLowerCase();
+    const cart = await getCart({ customer: { userId: user?.id, email, phone }, strict: true });
+    if (!cart.id || !cart.lines.length) throw new HttpError(400, "Your bag is empty.");
+    if (cart.hasIssues) throw new HttpError(409, "Some items in your bag are no longer available in the requested quantity. Please review your bag.");
+    if (cart.couponCode && cart.couponError) throw new HttpError(400, `Coupon ${cart.couponCode}: ${cart.couponError}`);
 
-  const rate = await getRate(input.deliveryRateId, input.county, cart.total);
-  if (!rate) throw new HttpError(400, "Please choose a delivery option for your county.");
-  const settings = await getSettings();
-  const giftWrapFee = input.isGift && input.giftWrap ? settings.checkout.giftWrapFee : 0;
-  const total = cart.total + rate.fee + giftWrapFee;
-  if (total < 1) throw new HttpError(400, "Order total must be at least KES 1.");
+    const rate = await getRate(input.deliveryRateId, input.county, cart.total);
+    if (!rate) throw new HttpError(400, "Please choose a delivery option for your county.");
+    const settings = await getSettings();
+    const giftWrapFee = input.isGift && input.giftWrap ? settings.checkout.giftWrapFee : 0;
+    const total = cart.total + rate.fee + giftWrapFee;
+    if (total < 1) throw new HttpError(400, "Order total must be at least KES 1.");
 
-  const recipientPhone = input.isGift && input.recipientPhone ? normalizeKenyanPhone(input.recipientPhone) ?? input.recipientPhone : null;
+    const recipientPhone = input.isGift && input.recipientPhone ? normalizeKenyanPhone(input.recipientPhone) ?? input.recipientPhone : null;
 
-  const order = await db.transaction(async (tx) => {
-    // supersede any earlier unpaid order created from this same bag
-    await tx
-      .update(orders)
-      .set({ status: "cancelled", cancelledAt: new Date(), updatedAt: new Date() })
-      .where(and(eq(orders.cartId, cart.id!), inArray(orders.status, ["pending_payment", "payment_failed"]), ne(orders.paymentStatus, "pending")));
+    const order = await db.transaction(async (tx) => {
+      await tx
+        .update(orders)
+        .set({ status: "cancelled", cancelledAt: new Date(), updatedAt: new Date() })
+        .where(and(eq(orders.cartId, cart.id!), inArray(orders.status, ["pending_payment", "payment_failed"]), ne(orders.paymentStatus, "pending")));
 
-    const seq = await tx.execute<{ n: string }>(sql`select nextval('order_number_seq') as n`);
-    const orderNumber = `AM${seq.rows[0]!.n}`;
-    const [o] = await tx
-      .insert(orders)
-      .values({
-        orderNumber,
-        accessToken: randomToken(18),
-        userId: user?.id ?? null,
-        cartId: cart.id,
-        email,
-        phone,
-        fullName: input.fullName.trim(),
-        county: input.county,
-        town: input.town.trim(),
-        area: input.area.trim(),
-        addressLine: input.addressLine.trim(),
-        instructions: input.instructions?.trim() || null,
-        deliveryRateId: rate.id,
-        deliveryMethod: rate.name,
-        deliveryEta: rate.etaLabel,
-        deliveryFee: rate.fee,
-        isGift: !!input.isGift,
-        giftWrap: !!(input.isGift && input.giftWrap),
-        giftWrapFee,
-        giftMessage: input.isGift ? input.giftMessage?.trim().slice(0, 400) || null : null,
-        recipientName: input.isGift ? input.recipientName?.trim() || null : null,
-        recipientPhone,
-        subtotal: cart.subtotal,
-        discountTotal: cart.discountTotal,
-        total,
-        couponCode: cart.discounts.find((d) => d.code)?.code ?? null,
-        discounts: cart.discounts,
-        marketingConsent: !!input.marketingConsent,
-      })
-      .returning();
-    await tx.insert(orderItems).values(
-      cart.lines.map((l) => ({
-        orderId: o!.id,
-        productId: l.productId,
-        variantId: l.variantId,
-        productName: l.name,
-        variantLabel: `${l.concentration}, ${l.label}`,
-        sku: l.sku,
-        image: l.image,
-        unitPrice: l.unitPrice,
-        quantity: l.quantity,
-        lineTotal: l.lineTotal,
-      })),
-    );
-    await tx.insert(orderEvents).values({ orderId: o!.id, status: "pending_payment", note: "Order placed, awaiting M-Pesa payment." });
-    await tx
-      .update(carts)
-      .set({ email, phone, name: input.fullName.trim(), reminderConsent: !!input.reminderConsent, userId: user?.id ?? undefined, updatedAt: new Date() })
-      .where(eq(carts.id, cart.id!));
-    return o!;
-  });
+      const seq = await tx.execute<{ n: string }>(sql`select nextval('order_number_seq') as n`);
+      const orderNumber = `AM${seq.rows[0]!.n}`;
+      const [o] = await tx
+        .insert(orders)
+        .values({
+          orderNumber,
+          accessToken: randomToken(18),
+          userId: user?.id ?? null,
+          cartId: cart.id,
+          email,
+          phone,
+          fullName: input.fullName.trim(),
+          county: input.county,
+          town: input.town.trim(),
+          area: input.area.trim(),
+          addressLine: input.addressLine.trim(),
+          instructions: input.instructions?.trim() || null,
+          deliveryRateId: rate.id,
+          deliveryMethod: rate.name,
+          deliveryEta: rate.etaLabel,
+          deliveryFee: rate.fee,
+          isGift: !!input.isGift,
+          giftWrap: !!(input.isGift && input.giftWrap),
+          giftWrapFee,
+          giftMessage: input.isGift ? input.giftMessage?.trim().slice(0, 400) || null : null,
+          recipientName: input.isGift ? input.recipientName?.trim() || null : null,
+          recipientPhone,
+          subtotal: cart.subtotal,
+          discountTotal: cart.discountTotal,
+          total,
+          couponCode: cart.discounts.find((d) => d.code)?.code ?? null,
+          discounts: cart.discounts,
+          marketingConsent: !!input.marketingConsent,
+        })
+        .returning();
+      await tx.insert(orderItems).values(
+        cart.lines.map((l) => ({
+          orderId: o!.id,
+          productId: l.productId,
+          variantId: l.variantId,
+          productName: l.name,
+          variantLabel: `${l.concentration}, ${l.label}`,
+          sku: l.sku,
+          image: l.image,
+          unitPrice: l.unitPrice,
+          quantity: l.quantity,
+          lineTotal: l.lineTotal,
+        })),
+      );
+      await tx.insert(orderEvents).values({ orderId: o!.id, status: "pending_payment", note: "Order placed, awaiting M-Pesa payment." });
+      await tx
+        .update(carts)
+        .set({ email, phone, name: input.fullName.trim(), reminderConsent: !!input.reminderConsent, userId: user?.id ?? undefined, updatedAt: new Date() })
+        .where(eq(carts.id, cart.id!));
+      return o!;
+    });
 
-  return order;
+    return order;
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+    const { sbCreateOrder } = await import("./sb-cart");
+    return await sbCreateOrder(input, user ? { id: user.id } : null);
+  }
 }
 
 /* ───────────── Access helpers ───────────── */
