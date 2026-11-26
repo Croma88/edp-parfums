@@ -10,7 +10,7 @@ import { cn, formatDate, initials } from "@/lib/utils";
 import { categoryHref, getHomeCategories, loadCatalog } from "@/server/catalog";
 import { getSettings } from "@/server/settings";
 
-export const revalidate = 0;
+export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
   const [s, cats, catalog, testimonials] = await Promise.all([

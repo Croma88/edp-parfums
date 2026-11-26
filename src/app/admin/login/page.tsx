@@ -6,6 +6,8 @@ import { LoginForm } from "./LoginForm";
 
 export const metadata: Metadata = { title: "Admin sign in", robots: { index: false } };
 
+export const dynamic = "force-dynamic";
+
 export default async function AdminLogin() {
   const u = await getCurrentUser();
   if (u && u.role !== "customer") redirect("/admin");

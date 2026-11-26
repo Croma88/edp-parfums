@@ -11,7 +11,7 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../src/db/schema";
 
-const url = process.env.DATABASE_URL!;
+const url = process.env.DATABASE_URL || process.env.SUPABASE_DB_URL!;
 const pool = new Pool({ connectionString: url, ssl: /sslmode=require|supabase\.co|neon\.tech/.test(url) ? { rejectUnauthorized: false } : undefined });
 const db = drizzle(pool, { schema });
 const { brands, categories, products, productVariants, productImages, productCategories, deliveryZones, deliveryRates, promotions, reviews, users, stockMovements } = schema;

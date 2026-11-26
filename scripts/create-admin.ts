@@ -19,7 +19,7 @@ async function main() {
     console.error("Use a password of at least 10 characters with letters and numbers.");
     process.exit(1);
   }
-  const url = process.env.DATABASE_URL!;
+  const url = process.env.DATABASE_URL || process.env.SUPABASE_DB_URL!;
   const pool = new Pool({ connectionString: url, ssl: /sslmode=require|supabase\.co|neon\.tech/.test(url) ? { rejectUnauthorized: false } : undefined });
   const db = drizzle(pool);
   const hash = await bcrypt.hash(password, 12);

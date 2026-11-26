@@ -8,7 +8,8 @@ import "dotenv/config";
 import { Pool } from "pg";
 
 const BASE = process.env.E2E_URL || process.env.APP_URL || "http://localhost:3000";
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const url = process.env.DATABASE_URL || process.env.SUPABASE_DB_URL;
+const pool = new Pool({ connectionString: url });
 let passed = 0;
 const failures: string[] = [];
 

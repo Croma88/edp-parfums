@@ -20,6 +20,11 @@ const nextConfig: NextConfig = {
   experimental: {
     serverActions: { bodySizeLimit: "12mb" },
   },
+  webpack: (config) => {
+    config.cache = false;
+    config.snapshot = { ...config.snapshot, managedPaths: [] };
+    return config;
+  },
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
   },

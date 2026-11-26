@@ -1,3 +1,5 @@
+export const dynamic = "force-dynamic";
+
 import { CartDrawer } from "@/components/shop/CartDrawer";
 import { Footer } from "@/components/shop/Footer";
 import { AnnouncementBar, Header } from "@/components/shop/Header";
